@@ -1,0 +1,66 @@
+import { expect, test } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+const PASSWORD = "e2e-password";
+
+async function login(page) {
+  await page.goto("/studio");
+  await page.getByLabel("Owner password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Publish a case study" })).toBeVisible();
+}
+
+test("rejects a wrong password and accepts the owner password", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByLabel("Owner password").fill("wrong-password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.locator(".studio-status.is-error")).toContainText("Incorrect password");
+
+  await page.getByLabel("Owner password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Publish a case study" })).toBeVisible();
+  await expect(page.locator(".studio-status")).toHaveText("");
+});
+
+test("publishes, keeps the session on reload and unpublishes", async ({ page }) => {
+  page.on("dialog", (dialog) => dialog.accept());
+  await login(page);
+
+  await page.getByLabel("Title").fill("E2E publish check");
+  await expect(page.getByLabel("Slug")).toHaveValue("e2e-publish-check");
+  await page.getByLabel("Summary").fill("A summary created by the end-to-end suite for the studio flow.");
+  await page.getByLabel("Tags").fill("E2E, Studio");
+  await page.getByRole("textbox", { name: "SQL", exact: true }).fill("SELECT region, COUNT(*) FROM sales GROUP BY region;");
+
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.locator(".studio-status.is-ok")).toContainText("Published e2e-publish-check");
+  await expect(page.locator(".studio-case-title")).toContainText("E2E publish check");
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Publish a case study" })).toBeVisible();
+  await expect(page.locator(".studio-case-title")).toContainText("E2E publish check");
+
+  await page.locator(".studio-case").first().click();
+  await page.getByRole("button", { name: "Unpublish" }).click();
+  await expect(page.locator(".studio-case")).toHaveCount(0);
+});
+
+test("validates the payload before publishing", async ({ page }) => {
+  await login(page);
+  await page.getByLabel("Title").fill("x");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.locator(".studio-status.is-error")).toContainText("at least 3");
+});
+
+test("signs out", async ({ page }) => {
+  await login(page);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in to publish" })).toBeVisible();
+});
+
+test("login page has no serious accessibility violations", async ({ page }) => {
+  await page.goto("/studio");
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  const serious = results.violations.filter((item) => item.impact === "serious" || item.impact === "critical");
+  expect(serious.map((item) => `${item.id}: ${item.help}`)).toEqual([]);
+});

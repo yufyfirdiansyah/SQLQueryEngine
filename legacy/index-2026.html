@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web SQL Query Studio</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        border: 'hsl(217.2 32.6% 17.5%)',
+                        background: 'hsl(222.2 84% 4.9%)',
+                        foreground: 'hsl(210 40% 98%)',
+                        card: 'hsl(222.2 84% 4.9%)',
+                        cardForeground: 'hsl(210 40% 98%)',
+                        muted: 'hsl(217.2 32.6% 17.5%)',
+                        mutedForeground: 'hsl(215 20.2% 65.1%)',
+                        emeraldAccent: '#10b981'
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- SheetJS & AlaSQL CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/alasql@1.7.3/dist/alasql.min.js"></script>
+    <style>
+        textarea { resize: vertical; min-height: 90px; }
+    </style>
+</head>
+<body class="bg-background text-foreground min-h-screen flex flex-col font-sans antialiased">
+
+    <!-- Header / Navbar -->
+    <header class="border-b border-border bg-card/50 backdrop-blur sticky top-0 z-50 px-6 py-3 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+            <div class="p-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-lg">
+                <i data-lucide="database" class="w-5 h-5"></i>
+            </div>
+            <div>
+                <h1 class="font-bold text-base flex items-center gap-2">
+                    Web SQL Query Studio
+                    <span class="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/30">PRODUCTION READY</span>
+                </h1>
+                <p class="text-xs text-mutedForeground">Analisis Data Excel, CSV, & Google Sheets Multi-Tab</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap">
+            <button onclick="openGSheetModal()" class="text-xs font-medium px-3 py-2 rounded-md border border-border bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 transition flex items-center gap-1.5">
+                <i data-lucide="link" class="w-4 h-4"></i> Connect Google Sheet / Drive
+            </button>
+            <label class="text-xs font-medium px-3 py-2 rounded-md border border-border bg-emerald-600 text-white hover:bg-emerald-500 transition cursor-pointer flex items-center gap-1.5">
+                <i data-lucide="upload" class="w-4 h-4"></i> Upload Excel / CSV
+                <input type="file" id="fileInput" accept=".xlsx, .xls, .csv" onchange="handleFileUpload(event)" class="hidden">
+            </label>
+        </div>
+    </header>
+
+    <!-- Status Loading Bar -->
+    <div id="loadingBar" class="hidden bg-emerald-600 text-white text-xs px-6 py-2 flex items-center justify-between">
+        <span class="flex items-center gap-2">
+            <i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> <span id="loadingMsg">Memproses data ke memori SQL...</span>
+        </span>
+    </div>
+
+    <!-- Dynamic Saved Projects List Bar -->
+    <div class="bg-card/40 border-b border-border px-6 py-2.5 flex items-center gap-3 overflow-x-auto text-xs">
+        <span class="font-semibold text-mutedForeground flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="folder-kanban" class="w-4 h-4 text-emerald-400"></i> Saved Projects (<span id="savedCount">0</span>):
+        </span>
+        <div id="savedProjectsList" class="flex items-center gap-2 overflow-x-auto">
+            <span class="text-mutedForeground/60 text-[11px] italic">Belum ada project tersimpan. Hubungkan Google Sheet atau Upload Excel, lalu simpan project.</span>
+        </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 flex overflow-hidden">
+        
+        <!-- Sidebar Tables -->
+        <aside class="w-72 border-r border-border bg-card/30 flex flex-col">
+            <div class="p-4 border-b border-border flex items-center justify-between">
+                <span class="text-xs font-semibold uppercase tracking-wider text-mutedForeground flex items-center gap-2">
+                    <i data-lucide="table" class="w-4 h-4"></i> Active Tables (<span id="tableCount">0</span>)
+                </span>
+                <span id="dataSourceBadge" class="text-[10px] px-1.5 py-0.5 rounded border border-border bg-muted/50 text-mutedForeground hidden">
+                    Local File
+                </span>
+            </div>
+            <div id="tableList" class="p-3 flex-1 overflow-y-auto space-y-2">
+                <p class="text-xs text-mutedForeground text-center py-6">Belum ada tabel dimuat. Hubungkan Google Sheet atau Upload Excel.</p>
+            </div>
+        </aside>
+
+        <!-- Notebook Area -->
+        <main class="flex-1 overflow-y-auto p-6 space-y-6">
+            <div class="flex items-center justify-between flex-wrap gap-4">
+                <div>
+                    <h2 class="text-lg font-bold flex items-center gap-2">
+                        <i data-lucide="code-2" class="w-5 h-5 text-emerald-400"></i> SQL Notebook Workspace
+                    </h2>
+                    <p class="text-xs text-mutedForeground">Susun query kamu di bawah ini, lalu simpan seluruh notebook ini sebagai Project Page.</p>
+                </div>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <button onclick="saveWholeProject()" class="text-xs font-medium px-3 py-1.5 rounded-md bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 transition flex items-center gap-1.5">
+                        <i data-lucide="save" class="w-4 h-4"></i> Save Project Page
+                    </button>
+                    <button onclick="shareWholeProject()" class="text-xs font-medium px-3 py-1.5 rounded-md border border-border hover:bg-muted text-mutedForeground transition flex items-center gap-1.5">
+                        <i data-lucide="share-2" class="w-4 h-4 text-emerald-400"></i> Share Project Link
+                    </button>
+                    <button onclick="addCell()" class="text-xs font-medium px-3 py-1.5 rounded-md border border-border hover:bg-muted transition flex items-center gap-1">
+                        <i data-lucide="plus" class="w-4 h-4"></i> Add Cell
+                    </button>
+                    <button onclick="runAllCells()" class="text-xs font-medium px-3 py-1.5 rounded-md bg-emerald-600 text-white hover:bg-emerald-500 transition flex items-center gap-1">
+                        <i data-lucide="play" class="w-4 h-4"></i> Run All
+                    </button>
+                </div>
+            </div>
+
+            <!-- SQL Cells Container -->
+            <div id="notebookCells" class="space-y-4"></div>
+        </main>
+    </div>
+
+    <!-- Modal Google Sheets Import -->
+    <div id="gsheetModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-card border border-border rounded-xl p-6 max-w-lg w-full space-y-4 shadow-xl">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-bold flex items-center gap-2 text-emerald-400">
+                    <i data-lucide="link" class="w-5 h-5"></i> Connect Google Sheet / Drive Link
+                </h3>
+                <button onclick="closeGSheetModal()" class="text-mutedForeground hover:text-foreground">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <p class="text-xs text-mutedForeground">
+                Pastikan file diset ke <strong>"Anyone with the link can view"</strong> (Public). Seluruh tab/sheet di dalamnya akan diimpor otomatis!
+            </p>
+            <div class="space-y-3">
+                <div>
+                    <label class="text-xs font-medium text-mutedForeground block mb-1">Google Sheet / Drive URL</label>
+                    <input type="text" id="gsheetUrlInput" placeholder="https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit" class="w-full bg-background border border-border rounded-md p-2.5 text-xs text-foreground focus:outline-none focus:border-emerald-500">
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+                <button onclick="closeGSheetModal()" class="text-xs px-4 py-2 rounded-md border border-border hover:bg-muted">Batal</button>
+                <button onclick="importGSheetFromModal()" class="text-xs px-4 py-2 rounded-md bg-emerald-600 text-white hover:bg-emerald-500 font-medium flex items-center gap-1.5">
+                    <i data-lucide="download" class="w-4 h-4"></i> Connect & Import All Sheets
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- JavaScript Engine -->
+    <script>
+        let tablesData = {};
+        let cellCount = 0;
+        let currentGSheetUrl = "";
+        let savedProjects = JSON.parse(localStorage.getItem('my_sql_projects') || '[]');
+
+        function clearDatabase() {
+            try {
+                Object.keys(tablesData).forEach(t => alasql(`DROP TABLE IF EXISTS ${t}`));
+            } catch(e) {}
+            tablesData = {};
+            document.getElementById('tableList').innerHTML = '';
+            document.getElementById('tableCount').innerText = '0';
+        }
+
+        function showLoading(msg) {
+            document.getElementById('loadingMsg').innerText = msg;
+            document.getElementById('loadingBar').classList.remove('hidden');
+        }
+
+        function hideLoading() {
+            document.getElementById('loadingBar').classList.add('hidden');
+        }
+
+        function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            showLoading("Memproses file Excel ke memori SQL...");
+
+            setTimeout(() => {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    try {
+                        const data = e.target.result;
+                        const workbook = XLSX.read(data, { type: 'binary', cellDates: true });
+
+                        clearDatabase();
+                        currentGSheetUrl = "";
+
+                        workbook.SheetNames.forEach(sheetName => {
+                            const worksheet = workbook.Sheets[sheetName];
+                            const rawJson = XLSX.utils.sheet_to_json(worksheet, { defval: null });
+
+                            if (rawJson && rawJson.length > 0) {
+                                const cleanTableName = sheetName.trim().replace(/[^a-zA-Z0-9_]/g, '_');
+                                processAndLoadJson(cleanTableName, rawJson);
+                            }
+                        });
+
+                        updateBadge('Excel (Local)');
+                        renderSidebar();
+                        hideLoading();
+                        checkUrlQuery();
+                    } catch (err) {
+                        alert("Gagal membaca file Excel: " + err.message);
+                        hideLoading();
+                    }
+                };
+                reader.readAsBinaryString(file);
+            }, 100);
+        }
+
+        function openGSheetModal() {
+            document.getElementById('gsheetModal').classList.remove('hidden');
+        }
+        function closeGSheetModal() {
+            document.getElementById('gsheetModal').classList.add('hidden');
+        }
+
+        async function importGSheetFromModal() {
+            const rawUrl = document.getElementById('gsheetUrlInput').value.trim();
+
+            if (!rawUrl) {
+                alert("Masukkan URL Google Sheet!");
+                return;
+            }
+
+            closeGSheetModal();
+            await fetchAndLoadGSheet(rawUrl);
+        }
+
+        async function fetchAndLoadGSheet(rawUrl) {
+            const matches = rawUrl.match(/\/d\/([a-zA-Z0-9-_]+)/);
+            if (!matches || !matches[1]) {
+                alert("URL Google Sheet / Drive tidak valid.");
+                return false;
+            }
+
+            const docId = matches[1];
+            const xlsxUrl = `https://docs.google.com/spreadsheets/d/${docId}/export?format=xlsx`;
+
+            showLoading(`Mengunduh seluruh sheet dari Google Sheet...`);
+
+            try {
+                const response = await fetch(xlsxUrl);
+                if (!response.ok) {
+                    throw new Error("Gagal mengambil data. Pastikan Google Sheet diset ke 'Anyone with the link can view'.");
+                }
+                
+                const arrayBuffer = await response.arrayBuffer();
+                const workbook = XLSX.read(new Uint8Array(arrayBuffer), { type: 'array', cellDates: true });
+
+                clearDatabase();
+
+                let importedCount = 0;
+                workbook.SheetNames.forEach(sheetName => {
+                    const worksheet = workbook.Sheets[sheetName];
+                    const rawJson = XLSX.utils.sheet_to_json(worksheet, { defval: null });
+
+                    if (rawJson && rawJson.length > 0) {
+                        const cleanTableName = sheetName.trim().replace(/[^a-zA-Z0-9_]/g, '_');
+                        processAndLoadJson(cleanTableName, rawJson);
+                        importedCount++;
+                    }
+                });
+
+                if (importedCount > 0) {
+                    currentGSheetUrl = rawUrl;
+                    updateBadge('GSheet (Cloud)');
+                    renderSidebar();
+                    return true;
+                } else {
+                    alert("Google Sheet kosong atau tidak berisi data yang dapat dibaca.");
+                    return false;
+                }
+            } catch (err) {
+                alert("Error: " + err.message);
+                return false;
+            } finally {
+                hideLoading();
+            }
+        }
+
+        function processAndLoadJson(cleanTableName, rawJson) {
+            const cleanJson = rawJson.map(row => {
+                let newRow = {};
+                for (let key in row) {
+                    let cleanKey = key.trim().replace(/[^a-zA-Z0-9_ ]/g, '');
+                    let val = row[key];
+                    if (val !== null && val !== '' && !isNaN(val) && typeof val !== 'boolean') {
+                        newRow[cleanKey] = Number(val);
+                    } else {
+                        newRow[cleanKey] = val;
+                    }
+                }
+                return newRow;
+            });
+
+            alasql(`DROP TABLE IF EXISTS ${cleanTableName}`);
+            alasql(`CREATE TABLE ${cleanTableName}`);
+            alasql.tables[cleanTableName].data = cleanJson;
+
+            tablesData[cleanTableName] = {
+                rowCount: cleanJson.length,
+                columns: Object.keys(cleanJson[0])
+            };
+        }
+
+        function updateBadge(type) {
+            const badge = document.getElementById('dataSourceBadge');
+            badge.innerText = type;
+            badge.classList.remove('hidden');
+        }
+
+        function renderSidebar() {
+            const container = document.getElementById('tableList');
+            container.innerHTML = '';
+            const keys = Object.keys(tablesData);
+            document.getElementById('tableCount').innerText = keys.length;
+
+            if (keys.length === 0) {
+                container.innerHTML = `<p class="text-xs text-mutedForeground text-center py-6">Belum ada tabel dimuat. Hubungkan Google Sheet atau Upload Excel.</p>`;
+                return;
+            }
+
+            keys.forEach(tableName => {
+                const info = tablesData[tableName];
+                const card = document.createElement('div');
+                card.className = "p-3 rounded-lg border border-border bg-card hover:border-emerald-500/50 hover:bg-emerald-500/5 transition cursor-pointer group";
+                
+                card.onclick = () => {
+                    addCell(`SELECT *\nFROM ${tableName}\nLIMIT 5;`, `Preview sampel data ${tableName}`);
+                };
+
+                let colsHTML = info.columns.slice(0, 6).map(col => 
+                    `<span class="text-[10px] font-mono bg-muted/60 px-1.5 py-0.5 rounded text-mutedForeground">${col}</span>`
+                ).join(' ');
+
+                if (info.columns.length > 6) {
+                    colsHTML += ` <span class="text-[10px] text-mutedForeground">+${info.columns.length - 6} cols</span>`;
+                }
+
+                card.innerHTML = `
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-bold font-mono text-emerald-400 group-hover:underline flex items-center gap-1.5">
+                            <i data-lucide="database" class="w-3.5 h-3.5"></i> ${tableName}
+                        </span>
+                        <span class="text-[10px] text-mutedForeground font-mono bg-muted px-1.5 py-0.5 rounded">${info.rowCount} rows</span>
+                    </div>
+                    <div class="flex flex-wrap gap-1 mt-2">
+                        ${colsHTML}
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+            lucide.createIcons();
+        }
+
+        function addCell(sql = '', desc = '') {
+            cellCount++;
+            const cellId = `cell_${cellCount}`;
+            const container = document.getElementById('notebookCells');
+
+            const cell = document.createElement('div');
+            cell.id = cellId;
+            cell.className = "border border-border rounded-xl bg-card overflow-hidden shadow-sm cell-item";
+
+            cell.innerHTML = `
+                <div class="bg-muted/30 px-4 py-2 border-b border-border flex items-center justify-between flex-wrap gap-2">
+                    <span class="text-xs font-mono font-semibold text-emerald-400">SQL [ ${cellCount} ]</span>
+                    <input type="text" id="desc_${cellId}" placeholder="Deskripsi/Judul Query..." value="${desc}" class="bg-transparent text-xs text-foreground placeholder:text-mutedForeground focus:outline-none w-1/2 font-medium">
+                    <div class="flex items-center gap-1.5">
+                        <button onclick="runCell('${cellId}')" class="text-xs px-2.5 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-500 font-medium flex items-center gap-1">
+                            <i data-lucide="play" class="w-3.5 h-3.5"></i> Run
+                        </button>
+                        <button onclick="document.getElementById('${cellId}').remove()" class="text-xs p-1 text-mutedForeground hover:text-red-400 transition">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+                <div class="p-3">
+                    <textarea id="sql_${cellId}" class="w-full bg-background/80 border border-border rounded-md p-3 font-mono text-xs focus:outline-none focus:border-emerald-500 text-foreground" placeholder="Tulis query SQL...">${sql}</textarea>
+                </div>
+                <div id="output_${cellId}" class="hidden border-t border-border p-4 bg-muted/10"></div>
+            `;
+            container.appendChild(cell);
+            lucide.createIcons();
+            if (sql) runCell(cellId);
+        }
+
+        function runCell(cellId) {
+            const sql = document.getElementById(`sql_${cellId}`).value.trim();
+            const outputDiv = document.getElementById(`output_${cellId}`);
+            outputDiv.classList.remove('hidden');
+
+            try {
+                const startTime = performance.now();
+                const res = alasql(sql);
+                const endTime = performance.now();
+                const duration = Math.round(endTime - startTime);
+
+                if (Array.isArray(res)) {
+                    if (res.length === 0) {
+                        outputDiv.innerHTML = `<p class="text-xs text-mutedForeground italic">Query berhasil dieksekusi. 0 baris data dikembalikan [${duration}ms].</p>`;
+                        return;
+                    }
+
+                    const cols = Object.keys(res[0]);
+                    let tableHTML = `<div class="mb-2 text-xs text-emerald-400 font-mono">✓ Executed in ${duration}ms (${res.length} rows)</div>`;
+                    tableHTML += `<div class="overflow-x-auto max-h-80"><table class="w-full text-xs text-left border-collapse"><thead><tr class="border-b border-border bg-muted/40">`;
+
+                    cols.forEach(col => {
+                        tableHTML += `<th class="p-2 font-mono font-semibold text-mutedForeground border-b border-border">${col}</th>`;
+                    });
+                    tableHTML += `</tr></thead><tbody>`;
+
+                    res.forEach(row => {
+                        tableHTML += `<tr class="border-b border-border/50 hover:bg-muted/20 font-mono">`;
+                        cols.forEach(col => {
+                            tableHTML += `<td class="p-2 border-b border-border/30">${row[col] !== null && row[col] !== undefined ? row[col] : 'NULL'}</td>`;
+                        });
+                        tableHTML += `</tr>`;
+                    });
+
+                    tableHTML += `</tbody></table></div>`;
+                    outputDiv.innerHTML = tableHTML;
+                } else {
+                    outputDiv.innerHTML = `<p class="text-xs text-emerald-400 font-mono">✓ Executed Successfully: ${JSON.stringify(res)} [${duration}ms]</p>`;
+                }
+            } catch (err) {
+                outputDiv.innerHTML = `<div class="p-3 bg-red-500/10 border border-red-500/20 rounded text-red-400 font-mono text-xs">[SQL Error]: ${err.message}</div>`;
+            }
+        }
+
+        function getCurrentNotebookData() {
+            const cells = document.querySelectorAll('.cell-item');
+            const notebook = [];
+            cells.forEach(c => {
+                const id = c.id;
+                const desc = document.getElementById(`desc_${id}`).value.trim();
+                const sql = document.getElementById(`sql_${id}`).value.trim();
+                if (sql) {
+                    notebook.push({ desc, sql });
+                }
+            });
+            return notebook;
+        }
+
+        function saveWholeProject() {
+            const notebook = getCurrentNotebookData();
+            if (notebook.length === 0) {
+                alert("Notebook masih kosong!");
+                return;
+            }
+
+            const projTitle = prompt("Masukkan nama Project Page ini:", "Project " + (savedProjects.length + 1));
+            if (!projTitle) return;
+
+            const projectObj = {
+                id: Date.now(),
+                title: projTitle,
+                gsheetUrl: currentGSheetUrl,
+                notebook: notebook
+            };
+
+            savedProjects.push(projectObj);
+            localStorage.setItem('my_sql_projects', JSON.stringify(savedProjects));
+            renderSavedProjects();
+            alert(`Project "${projTitle}" berhasil disimpan ke list bar atas!`);
+        }
+
+        function renderSavedProjects() {
+            const container = document.getElementById('savedProjectsList');
+            document.getElementById('savedCount').innerText = savedProjects.length;
+            container.innerHTML = '';
+
+            if (savedProjects.length === 0) {
+                container.innerHTML = `<span class="text-mutedForeground/60 text-[11px] italic">Belum ada project tersimpan. Hubungkan Google Sheet atau Upload Excel, lalu simpan project.</span>`;
+                return;
+            }
+
+            savedProjects.forEach((proj, index) => {
+                const btnGroup = document.createElement('div');
+                btnGroup.className = "flex items-center rounded border border-border bg-muted/60 text-xs overflow-hidden group hover:border-emerald-500/50 transition";
+
+                btnGroup.innerHTML = `
+                    <button onclick="loadSavedProject(${proj.id})" class="px-2.5 py-1 hover:bg-emerald-500/20 hover:text-emerald-300 font-medium whitespace-nowrap transition flex items-center gap-1.5">
+                        <i data-lucide="folder" class="w-3.5 h-3.5 text-amber-400"></i> ${index + 1}. ${proj.title}
+                    </button>
+                    <button onclick="shareSpecificProject(${proj.id})" class="px-1.5 py-1 text-mutedForeground hover:text-emerald-400 border-l border-border hover:bg-emerald-500/10 transition" title="Share Project Link">
+                        <i data-lucide="share-2" class="w-3 h-3"></i>
+                    </button>
+                    <button onclick="deleteSavedProject(${proj.id})" class="px-1.5 py-1 text-mutedForeground hover:text-red-400 border-l border-border hover:bg-red-500/10 transition" title="Hapus Project">
+                        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                    </button>
+                `;
+                container.appendChild(btnGroup);
+            });
+            lucide.createIcons();
+        }
+
+        async function loadSavedProject(id) {
+            const proj = savedProjects.find(p => p.id === id);
+            if (proj) {
+                if (proj.gsheetUrl) {
+                    await fetchAndLoadGSheet(proj.gsheetUrl);
+                }
+                if (proj.notebook) {
+                    document.getElementById('notebookCells').innerHTML = '';
+                    cellCount = 0;
+                    proj.notebook.forEach(item => {
+                        addCell(item.sql, item.desc);
+                    });
+                }
+            }
+        }
+
+        function deleteSavedProject(id) {
+            savedProjects = savedProjects.filter(p => p.id !== id);
+            localStorage.setItem('my_sql_projects', JSON.stringify(savedProjects));
+            renderSavedProjects();
+        }
+
+        function shareWholeProject() {
+            const notebook = getCurrentNotebookData();
+            if (notebook.length === 0) {
+                alert("Notebook masih kosong!");
+                return;
+            }
+
+            const payload = {
+                gsheetUrl: currentGSheetUrl,
+                notebook: notebook
+            };
+
+            const encoded = encodeURIComponent(JSON.stringify(payload));
+            const url = new URL(window.location.href);
+            url.searchParams.set('project', encoded);
+
+            navigator.clipboard.writeText(url.href).then(() => {
+                if (!currentGSheetUrl) {
+                    alert("Shareable Link Berhasil Di-Copy!\n\nCatatan: Project ini menggunakan file Excel Lokal. Teman Anda yang membuka link ini perlu meng-upload file Excel yang sama di perangkat mereka, atau hubungkan file via Google Sheet agar data ter-load otomatis!");
+                } else {
+                    alert("Shareable Project Link berhasil di-copy!\n\nLink ini berisi URL Google Sheet & Query kamu. Saat dibuka teman kamu, SELURUH SHEET/TAB & QUERY akan langsung terisi & terhubung otomatis!");
+                }
+            });
+        }
+
+        function shareSpecificProject(id) {
+            const proj = savedProjects.find(p => p.id === id);
+            if (proj && proj.notebook) {
+                const payload = {
+                    gsheetUrl: proj.gsheetUrl || "",
+                    notebook: proj.notebook
+                };
+                const encoded = encodeURIComponent(JSON.stringify(payload));
+                const url = new URL(window.location.href);
+                url.searchParams.set('project', encoded);
+
+                navigator.clipboard.writeText(url.href).then(() => {
+                    alert(`Shareable Link untuk Project "${proj.title}" berhasil di-copy!`);
+                });
+            }
+        }
+
+        async function checkUrlQuery() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const rawProject = urlParams.get('project');
+            
+            if (rawProject) {
+                try {
+                    const payload = JSON.parse(decodeURIComponent(rawProject));
+                    
+                    if (payload.gsheetUrl) {
+                        await fetchAndLoadGSheet(payload.gsheetUrl);
+                    }
+
+                    const notebook = payload.notebook || payload;
+                    if (Array.isArray(notebook)) {
+                        document.getElementById('notebookCells').innerHTML = '';
+                        cellCount = 0;
+                        notebook.forEach(item => {
+                            addCell(item.sql, item.desc);
+                        });
+                        return;
+                    }
+                } catch(e) {}
+            }
+
+            if (document.getElementById('notebookCells').children.length === 0) {
+                addCell("", "");
+            }
+        }
+
+        function runAllCells() {
+            document.querySelectorAll('[id^="cell_"]').forEach(cell => runCell(cell.id));
+        }
+
+        window.onload = async () => {
+            renderSavedProjects();
+            await checkUrlQuery();
+        };
+
+        lucide.createIcons();
+    </script>
+</body>
+</html>

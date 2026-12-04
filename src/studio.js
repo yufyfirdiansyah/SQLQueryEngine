@@ -1,0 +1,424 @@
+import "./styles/app.css";
+import { renderHeader, renderFooter } from "./ui/header.js";
+import { el, clear, icon } from "./ui/dom.js";
+
+const state = {
+  editingSlug: null,
+  slugTouched: false,
+  cases: [],
+};
+
+function slugify(value) {
+  return String(value ?? "")
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    ...options,
+  });
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  if (!response.ok) {
+    throw new Error(body?.error || `Request failed (${response.status}).`);
+  }
+  return body;
+}
+
+function statusLine(message, tone = "info") {
+  const node = el("p", {
+    class: `studio-status ${tone === "error" ? "is-error" : tone === "ok" ? "is-ok" : ""}`,
+  });
+  node.textContent = message || "";
+  return node;
+}
+
+function field(label, control, hint) {
+  return el(
+    "label",
+    { class: "field" },
+    el("span", { class: "label" }, label),
+    control,
+    hint ? el("span", { class: "field-hint" }, hint) : null
+  );
+}
+
+function renderLogin(root, message = "") {
+  const password = el("input", {
+    class: "input",
+    type: "password",
+    autocomplete: "current-password",
+    placeholder: "Owner password",
+    "aria-label": "Owner password",
+  });
+  const note = statusLine(message, message ? "error" : "info");
+  const submit = el(
+    "button",
+    { class: "btn btn-primary mt-1 w-full justify-center", type: "submit" },
+    icon("save", "icon-sm"),
+    "Sign in"
+  );
+
+  const form = el(
+    "form",
+    { class: "card p-6" },
+    el(
+      "div",
+      { class: "flex items-center gap-2" },
+      icon("save", "icon-sm"),
+      el("span", { class: "label" }, "Owner studio")
+    ),
+    el("h1", { class: "mt-3 text-[17px] font-semibold" }, "Sign in to publish"),
+    el(
+      "p",
+      { class: "mt-2 text-[11.5px] text-muted" },
+      "Editing and publishing are limited to the owner. Public visitors can only view the portfolio."
+    ),
+    el("div", { class: "mt-4" }, field("Password", password)),
+    submit,
+    note
+  );
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    submit.disabled = true;
+    note.textContent = "Checking…";
+    note.className = "studio-status";
+    try {
+      await api("/api/auth", { method: "POST", body: JSON.stringify({ password: password.value }) });
+      await boot(root);
+    } catch (error) {
+      note.textContent = error.message;
+      note.className = "studio-status is-error";
+      submit.disabled = false;
+      password.focus();
+    }
+  });
+
+  clear(root).append(
+    el(
+      "div",
+      { class: "app-shell" },
+      renderHeader({ minimal: true, current: "studio" }),
+      el("main", { class: "mx-auto grid w-full max-w-[440px] flex-1 place-content-center px-5 py-12" }, form),
+      renderFooter()
+    )
+  );
+  password.focus();
+}
+
+async function loadCases() {
+  try {
+    const data = await api("/api/cases");
+    return Array.isArray(data?.cases) ? data.cases : [];
+  } catch {
+    try {
+      const response = await fetch("/portfolio/cases.json", { cache: "no-store" });
+      if (!response.ok) return [];
+      const data = await response.json();
+      return Array.isArray(data) ? data : [];
+    } catch {
+      return [];
+    }
+  }
+}
+
+function renderEditor(root) {
+  const titleInput = el("input", { class: "input", type: "text", maxlength: 120, placeholder: "Case title" });
+  const slugInput = el("input", { class: "input", type: "text", maxlength: 80, placeholder: "case-slug" });
+  const summaryInput = el("textarea", {
+    class: "input",
+    rows: 3,
+    maxlength: 320,
+    placeholder: "One paragraph on the question and the insight.",
+  });
+  const tagsInput = el("input", { class: "input", type: "text", placeholder: "Liquidity, FX, Risk" });
+  const sqlInput = el("textarea", {
+    class: "input cell-sql",
+    placeholder: "SELECT * FROM my_table LIMIT 10;",
+    spellcheck: "false",
+  });
+  sqlInput.style.minHeight = "220px";
+
+  const sourceType = el(
+    "select",
+    { class: "input" },
+    el("option", { value: "none" }, "Not shared"),
+    el("option", { value: "gsheet" }, "Google Sheet link"),
+    el("option", { value: "file" }, "Uploaded spreadsheet")
+  );
+  const sourceUrl = el("input", { class: "input", type: "url", placeholder: "https://docs.google.com/spreadsheets/d/…" });
+  const sourceFile = el("input", { class: "input", type: "text", maxlength: 120, placeholder: "sales-2026.xlsx" });
+
+  const sourceFields = el("div", { class: "grid gap-2" });
+  function syncSource() {
+    clear(sourceFields);
+    if (sourceType.value === "gsheet") sourceFields.append(field("Sheet link", sourceUrl));
+    if (sourceType.value === "file") sourceFields.append(field("File name", sourceFile));
+  }
+  sourceType.addEventListener("change", syncSource);
+  syncSource();
+
+  const note = statusLine("");
+  const publishButton = el(
+    "button",
+    { class: "btn btn-primary", type: "button" },
+    icon("share", "icon-sm"),
+    "Publish"
+  );
+  const deleteButton = el(
+    "button",
+    { class: "btn", type: "button" },
+    icon("trash", "icon-sm"),
+    "Unpublish"
+  );
+  deleteButton.hidden = true;
+
+  const list = el("div", { class: "grid gap-2" });
+  const listCount = el("span", { class: "badge" }, "0");
+
+  function resetForm() {
+    state.editingSlug = null;
+    state.slugTouched = false;
+    titleInput.value = "";
+    slugInput.value = "";
+    slugInput.disabled = false;
+    summaryInput.value = "";
+    tagsInput.value = "";
+    sqlInput.value = "";
+    sourceType.value = "none";
+    sourceUrl.value = "";
+    sourceFile.value = "";
+    syncSource();
+    deleteButton.hidden = true;
+    note.textContent = "";
+    note.className = "studio-status";
+    renderList();
+    titleInput.focus();
+  }
+
+  function fillForm(item) {
+    state.editingSlug = item.slug;
+    state.slugTouched = true;
+    titleInput.value = item.title || "";
+    slugInput.value = item.slug || "";
+    slugInput.disabled = true;
+    summaryInput.value = item.summary || "";
+    tagsInput.value = (item.tags || []).join(", ");
+    sqlInput.value = item.sql || "";
+    sourceType.value = item.source?.type === "gsheet" || item.source?.type === "file" ? item.source.type : "none";
+    sourceUrl.value = item.source?.url || "";
+    sourceFile.value = item.source?.fileName || "";
+    syncSource();
+    deleteButton.hidden = false;
+    note.textContent = item.updatedAt ? `Editing “${item.slug}”.` : "";
+    note.className = "studio-status";
+    renderList();
+    titleInput.focus();
+  }
+
+  function renderList() {
+    clear(list);
+    listCount.textContent = String(state.cases.length);
+    if (!state.cases.length) {
+      list.append(el("p", { class: "text-[11px] text-muted" }, "Nothing published yet."));
+      return;
+    }
+    for (const item of state.cases) {
+      const button = el(
+        "button",
+        { class: `studio-case ${state.editingSlug === item.slug ? "is-active" : ""}`, type: "button" },
+        el("span", { class: "studio-case-title" }, item.title),
+        el("span", { class: "studio-case-meta" }, item.slug)
+      );
+      button.addEventListener("click", () => fillForm(item));
+      list.append(button);
+    }
+  }
+
+  titleInput.addEventListener("input", () => {
+    if (!state.slugTouched && !state.editingSlug) slugInput.value = slugify(titleInput.value);
+  });
+  slugInput.addEventListener("input", () => {
+    state.slugTouched = true;
+  });
+
+  publishButton.addEventListener("click", async () => {
+    const payload = {
+      slug: slugInput.value.trim() || slugify(titleInput.value),
+      title: titleInput.value,
+      summary: summaryInput.value,
+      tags: tagsInput.value,
+      sql: sqlInput.value,
+      source: {
+        type: sourceType.value,
+        url: sourceUrl.value,
+        fileName: sourceFile.value,
+      },
+    };
+
+    publishButton.disabled = true;
+    note.textContent = "Publishing…";
+    note.className = "studio-status";
+    try {
+      const result = await api("/api/publish", { method: "POST", body: JSON.stringify(payload) });
+      note.textContent = `Published ${result.slug}. Live after the next build.`;
+      note.className = "studio-status is-ok";
+      state.editingSlug = result.slug;
+      slugInput.value = result.slug;
+      slugInput.disabled = true;
+      deleteButton.hidden = false;
+      state.cases = await loadCases();
+      renderList();
+    } catch (error) {
+      note.textContent = error.message;
+      note.className = "studio-status is-error";
+    } finally {
+      publishButton.disabled = false;
+    }
+  });
+
+  deleteButton.addEventListener("click", async () => {
+    if (!state.editingSlug) return;
+    if (!window.confirm(`Unpublish “${state.editingSlug}”? The case is removed from the portfolio.`)) return;
+    deleteButton.disabled = true;
+    try {
+      await api(`/api/publish?slug=${encodeURIComponent(state.editingSlug)}`, { method: "DELETE" });
+      state.cases = state.cases.filter((item) => item.slug !== state.editingSlug);
+      resetForm();
+      note.textContent = "Unpublished.";
+      note.className = "studio-status is-ok";
+    } catch (error) {
+      note.textContent = error.message;
+      note.className = "studio-status is-error";
+    } finally {
+      deleteButton.disabled = false;
+    }
+  });
+
+  const newButton = el(
+    "button",
+    { class: "btn", type: "button" },
+    icon("plus", "icon-sm"),
+    "New case"
+  );
+  newButton.addEventListener("click", resetForm);
+
+  const logout = el(
+    "button",
+    { class: "btn", type: "button" },
+    icon("x", "icon-sm"),
+    "Sign out"
+  );
+  logout.addEventListener("click", async () => {
+    try {
+      await api("/api/auth", { method: "DELETE" });
+    } catch {
+      /* ignore */
+    }
+    renderLogin(root);
+  });
+
+  const form = el(
+    "div",
+    { class: "card p-5" },
+    el(
+      "div",
+      { class: "flex flex-wrap items-center justify-between gap-2" },
+      el("span", { class: "label" }, "Case editor"),
+      el("div", { class: "flex gap-2" }, newButton, logout)
+    ),
+    el(
+      "div",
+      { class: "mt-4 grid gap-3" },
+      field("Title", titleInput),
+      field("Slug", slugInput, "Locked while editing so links stay stable."),
+      field("Summary", summaryInput, "Max 320 characters."),
+      field("Tags", tagsInput, "Comma separated, up to 6."),
+      field("Data source", sourceType),
+      sourceFields,
+      el("div", { class: "divider" }),
+      field("SQL", sqlInput),
+      el("div", { class: "flex flex-wrap items-center gap-2" }, publishButton, deleteButton),
+      note
+    )
+  );
+
+  clear(root).append(
+    el(
+      "div",
+      { class: "app-shell" },
+      renderHeader({ minimal: true }),
+      el(
+        "main",
+        { class: "mx-auto w-full max-w-[1040px] flex-1 px-5 py-7" },
+        el(
+          "div",
+          { class: "mb-5 flex flex-wrap items-end justify-between gap-3" },
+          el(
+            "div",
+            {},
+            el("div", { class: "kicker" }, "Studio"),
+            el("h1", { class: "mt-1 text-[19px] font-semibold tracking-tight" }, "Publish a case study"),
+            el(
+              "p",
+              { class: "mt-1 max-w-[62ch] text-[11.5px] text-muted" },
+              "Saving commits one JSON file to GitHub. Vercel rebuilds the static portfolio automatically."
+            )
+          )
+        ),
+        el(
+          "div",
+          { class: "studio-grid" },
+          form,
+          el(
+            "aside",
+            { class: "card p-4" },
+            el(
+              "div",
+              { class: "flex items-center justify-between" },
+              el("span", { class: "label" }, "Published"),
+              listCount
+            ),
+            el("div", { class: "mt-3" }, list)
+          )
+        )
+      ),
+      renderFooter()
+    )
+  );
+
+  renderList();
+  resetForm();
+}
+
+async function boot(root) {
+  try {
+    const session = await api("/api/auth");
+    if (!session?.authenticated) {
+      renderLogin(root);
+      return;
+    }
+  } catch {
+    renderLogin(root, "Studio API is unavailable in this environment. Deploy to Vercel (or run vercel dev) to sign in.");
+    return;
+  }
+
+  state.cases = await loadCases();
+  renderEditor(root);
+}
+
+const root = document.getElementById("app");
+if (root) boot(root);

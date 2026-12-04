@@ -1,0 +1,10 @@
+{
+  "slug": "e2e-case",
+  "title": "Expiry gravity <test>",
+  "summary": "A fixture case used by the end-to-end tests to verify prerendering and escaping.",
+  "sql": "SELECT strike, SUM(call) - SUM(put) AS net FROM walls WHERE note = '<script>alert(1)</script>' GROUP BY strike;",
+  "tags": ["FX", "Options"],
+  "source": { "type": "none", "url": "", "fileName": "" },
+  "createdAt": "2026-10-21T09:00:00.000Z",
+  "updatedAt": "2026-10-21T09:00:00.000Z"
+}
