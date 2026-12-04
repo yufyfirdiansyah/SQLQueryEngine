@@ -1,0 +1,31 @@
+{
+  "id": "seduhcoffee",
+  "title": "SeduhCoffee sales analytics",
+  "file": "/datasets/seduhcoffee-public.xlsx",
+  "bytes": 10593709,
+  "sha256": "74762780f16c4fbfd86dd85e13aa694e53ca50b0ce63ae0a437235d291f1d39a",
+  "generatedAt": "2026-12-04T06:58:20.422Z",
+  "sheets": [
+    {
+      "name": "Orders",
+      "rows": 25790,
+      "columns": 22
+    },
+    {
+      "name": "Customers",
+      "rows": 15000,
+      "columns": 5
+    },
+    {
+      "name": "Marketing_Spend",
+      "rows": 96,
+      "columns": 5
+    },
+    {
+      "name": "RFM_Cleaned",
+      "rows": 13380,
+      "columns": 9
+    }
+  ],
+  "privacy": "Personal identifiers, contact details and free-text reviews removed."
+}

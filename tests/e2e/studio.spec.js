@@ -26,11 +26,13 @@ test("publishes, keeps the session on reload and unpublishes", async ({ page }) 
   page.on("dialog", (dialog) => dialog.accept());
   await login(page);
 
-  await page.getByLabel("Title").fill("E2E publish check");
+  await page.getByRole("textbox", { name: "Title", exact: true }).fill("E2E publish check");
   await expect(page.getByLabel("Slug")).toHaveValue("e2e-publish-check");
   await page.getByLabel("Summary").fill("A summary created by the end-to-end suite for the studio flow.");
   await page.getByLabel("Tags").fill("E2E, Studio");
-  await page.getByRole("textbox", { name: "SQL", exact: true }).fill("SELECT region, COUNT(*) FROM sales GROUP BY region;");
+  await page.getByRole("textbox", { name: "SQL query 1", exact: true }).fill("SELECT region, COUNT(*) FROM sales GROUP BY region;");
+  await page.getByRole("button", { name: "Add query" }).click();
+  await page.getByRole("textbox", { name: "SQL query 2", exact: true }).fill("SELECT 1 AS second_query;");
 
   await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.locator(".studio-status.is-ok")).toContainText("Published e2e-publish-check");
@@ -40,14 +42,16 @@ test("publishes, keeps the session on reload and unpublishes", async ({ page }) 
   await expect(page.getByRole("heading", { name: "Publish a case study" })).toBeVisible();
   await expect(page.locator(".studio-case-title")).toContainText("E2E publish check");
 
-  await page.locator(".studio-case").first().click();
+  const published = page.locator(".studio-case", { hasText: "E2E publish check" });
+  await published.click();
+  await expect(page.locator(".query-block")).toHaveCount(2);
   await page.getByRole("button", { name: "Unpublish" }).click();
-  await expect(page.locator(".studio-case")).toHaveCount(0);
+  await expect(published).toHaveCount(0);
 });
 
 test("validates the payload before publishing", async ({ page }) => {
   await login(page);
-  await page.getByLabel("Title").fill("x");
+  await page.getByRole("textbox", { name: "Title", exact: true }).fill("x");
   await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.locator(".studio-status.is-error")).toContainText("at least 3");
 });

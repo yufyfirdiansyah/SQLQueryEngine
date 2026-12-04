@@ -1,5 +1,5 @@
 import "./styles/app.css";
-import { createStore } from "./core/store.js";
+import { createCell, createStore } from "./core/store.js";
 import { clearSession, readSession, writeSession } from "./core/session.js";
 import { STRINGS } from "./config/strings.en.js";
 import { renderHeader, renderFooter } from "./ui/header.js";
@@ -8,7 +8,7 @@ import { renderNotebook } from "./ui/notebook.js";
 import { el, clear } from "./ui/dom.js";
 import { toast } from "./ui/toast.js";
 import { openDrawer } from "./ui/modal.js";
-import { openSheetDialog, pickSpreadsheetFile } from "./features/import/index.js";
+import { importDataset, importGoogleSheet, openSheetDialog, pickSpreadsheetFile } from "./features/import/index.js";
 
 const saved = readSession();
 const store = createStore(saved ? { cells: saved.cells } : {});
@@ -83,7 +83,41 @@ function render(root) {
   );
 }
 
+async function openCaseFromUrl() {
+  const slug = new URLSearchParams(window.location.search).get("case");
+  if (!slug) return;
+
+  try {
+    const response = await fetch("/portfolio/cases.json", { cache: "no-store" });
+    if (!response.ok) throw new Error(STRINGS.case.notFound);
+    const list = await response.json();
+    const item = Array.isArray(list) ? list.find((entry) => entry.slug === slug) : null;
+    if (!item) {
+      toast(STRINGS.case.notFound, { tone: "error" });
+      return;
+    }
+
+    const queries =
+      Array.isArray(item.notebook) && item.notebook.length
+        ? item.notebook
+        : [{ title: item.title, sql: item.sql }];
+
+    store.replaceCells(
+      queries.slice(0, 50).map((query) => createCell({ title: query.title, sql: query.sql }))
+    );
+    store.setSource(item.source || null);
+
+    if (item.source?.type === "dataset") await importDataset(item.source.url, store);
+    else if (item.source?.type === "gsheet") await importGoogleSheet(item.source.url, store);
+
+    toast(STRINGS.case.loaded(item.title));
+  } catch (error) {
+    toast(error?.message || STRINGS.case.notFound, { tone: "error" });
+  }
+}
+
 const root = document.getElementById("app");
 if (root) render(root);
 
 persist();
+openCaseFromUrl();

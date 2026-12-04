@@ -50,6 +50,29 @@ describe("normalizeCase", () => {
     expect(() => normalizeCase({ ...base, title: "x".repeat(121) })).toThrow(/at most 120/);
   });
 
+  it("normalises a multi-query notebook", () => {
+    const item = normalizeCase({
+      ...base,
+      sql: undefined,
+      notebook: [
+        { title: "Total revenue", sql: "SELECT SUM(Revenue) FROM Orders;" },
+        { title: "", sql: "SELECT COUNT(*) FROM Orders;" },
+      ],
+      source: { type: "dataset", url: "/datasets/seduhcoffee-public.xlsx" },
+    });
+    expect(item.notebook).toHaveLength(2);
+    expect(item.notebook[0].title).toBe("Total revenue");
+    expect(item.notebook[1].title).toBe("Query 2");
+    expect(item.sql).toBe(item.notebook[0].sql);
+    expect(item.source.type).toBe("dataset");
+  });
+
+  it("rejects unknown dataset paths", () => {
+    expect(() =>
+      normalizeCase({ ...base, source: { type: "dataset", url: "https://evil.example/file.xlsx" } })
+    ).toThrow(/datasets/);
+  });
+
   it("accepts a file source and strips whitespace", () => {
     const item = normalizeCase({
       ...base,

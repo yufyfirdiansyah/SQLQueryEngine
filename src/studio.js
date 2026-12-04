@@ -145,19 +145,77 @@ function renderEditor(root) {
     placeholder: "One paragraph on the question and the insight.",
   });
   const tagsInput = el("input", { class: "input", type: "text", placeholder: "Liquidity, FX, Risk" });
-  const sqlInput = el("textarea", {
-    class: "input cell-sql",
-    placeholder: "SELECT * FROM my_table LIMIT 10;",
-    spellcheck: "false",
-  });
-  sqlInput.style.minHeight = "220px";
+
+  const MAX_QUERIES = 40;
+  const queryList = el("div", { class: "grid gap-2" });
+  const addQueryButton = el(
+    "button",
+    { class: "btn", type: "button" },
+    icon("plus", "icon-sm"),
+    "Add query"
+  );
+
+  function addQueryBlock(data = {}) {
+    const index = queryList.children.length + 1;
+    const title = el("input", {
+      class: "input",
+      type: "text",
+      maxlength: 120,
+      placeholder: `Query ${index} title`,
+      value: data.title || "",
+      "aria-label": `Query ${index} title`,
+    });
+    const sql = el("textarea", {
+      class: "input cell-sql",
+      placeholder: "SELECT * FROM my_table LIMIT 10;",
+      spellcheck: "false",
+      "aria-label": `SQL query ${index}`,
+    });
+    sql.value = data.sql || "";
+    const remove = el(
+      "button",
+      { class: "icon-btn", type: "button", "aria-label": `Remove query ${index}` },
+      icon("trash")
+    );
+    const row = el(
+      "div",
+      { class: "query-block" },
+      el("div", { class: "query-block-head" }, title, remove),
+      sql
+    );
+    remove.addEventListener("click", () => {
+      if (queryList.children.length <= 1) return;
+      row.remove();
+    });
+    queryList.append(row);
+    addQueryButton.disabled = queryList.children.length >= MAX_QUERIES;
+  }
+
+  function setQueries(items) {
+    clear(queryList);
+    const list = Array.isArray(items) && items.length ? items : [{ title: "", sql: "" }];
+    list.slice(0, MAX_QUERIES).forEach(addQueryBlock);
+  }
+
+  function collectQueries() {
+    return [...queryList.children]
+      .map((row) => {
+        const title = row.querySelector("input");
+        const sql = row.querySelector("textarea");
+        return { title: title.value.trim(), sql: sql.value.trim() };
+      })
+      .filter((query) => query.sql);
+  }
+
+  addQueryButton.addEventListener("click", () => addQueryBlock());
 
   const sourceType = el(
     "select",
     { class: "input" },
     el("option", { value: "none" }, "Not shared"),
     el("option", { value: "gsheet" }, "Google Sheet link"),
-    el("option", { value: "file" }, "Uploaded spreadsheet")
+    el("option", { value: "file" }, "Uploaded spreadsheet"),
+    el("option", { value: "dataset" }, "Bundled dataset")
   );
   const sourceUrl = el("input", { class: "input", type: "url", placeholder: "https://docs.google.com/spreadsheets/d/…" });
   const sourceFile = el("input", { class: "input", type: "text", maxlength: 120, placeholder: "sales-2026.xlsx" });
@@ -166,6 +224,12 @@ function renderEditor(root) {
   function syncSource() {
     clear(sourceFields);
     if (sourceType.value === "gsheet") sourceFields.append(field("Sheet link", sourceUrl));
+    if (sourceType.value === "dataset") {
+      sourceUrl.placeholder = "/datasets/seduhcoffee-public.xlsx";
+      sourceFields.append(field("Dataset path", sourceUrl));
+    } else {
+      sourceUrl.placeholder = "https://docs.google.com/spreadsheets/d/?";
+    }
     if (sourceType.value === "file") sourceFields.append(field("File name", sourceFile));
   }
   sourceType.addEventListener("change", syncSource);
@@ -197,7 +261,7 @@ function renderEditor(root) {
     slugInput.disabled = false;
     summaryInput.value = "";
     tagsInput.value = "";
-    sqlInput.value = "";
+    setQueries([]);
     sourceType.value = "none";
     sourceUrl.value = "";
     sourceFile.value = "";
@@ -217,8 +281,11 @@ function renderEditor(root) {
     slugInput.disabled = true;
     summaryInput.value = item.summary || "";
     tagsInput.value = (item.tags || []).join(", ");
-    sqlInput.value = item.sql || "";
-    sourceType.value = item.source?.type === "gsheet" || item.source?.type === "file" ? item.source.type : "none";
+    setQueries(Array.isArray(item.notebook) && item.notebook.length ? item.notebook : [{ title: item.title || "Main query", sql: item.sql || "" }]);
+    sourceType.value =
+      item.source?.type === "gsheet" || item.source?.type === "file" || item.source?.type === "dataset"
+        ? item.source.type
+        : "none";
     sourceUrl.value = item.source?.url || "";
     sourceFile.value = item.source?.fileName || "";
     syncSource();
@@ -256,12 +323,13 @@ function renderEditor(root) {
   });
 
   publishButton.addEventListener("click", async () => {
+    const notebook = collectQueries();
     const payload = {
       slug: slugInput.value.trim() || slugify(titleInput.value),
       title: titleInput.value,
       summary: summaryInput.value,
       tags: tagsInput.value,
-      sql: sqlInput.value,
+      notebook,
       source: {
         type: sourceType.value,
         url: sourceUrl.value,
@@ -350,7 +418,13 @@ function renderEditor(root) {
       field("Data source", sourceType),
       sourceFields,
       el("div", { class: "divider" }),
-      field("SQL", sqlInput),
+      el(
+        "div",
+        { class: "flex items-center justify-between" },
+        el("span", { class: "label" }, "Queries"),
+        addQueryButton
+      ),
+      queryList,
       el("div", { class: "flex flex-wrap items-center gap-2" }, publishButton, deleteButton),
       note
     )

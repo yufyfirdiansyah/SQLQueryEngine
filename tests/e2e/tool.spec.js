@@ -149,3 +149,15 @@ test("mobile layout has no horizontal overflow", async ({ page }) => {
   const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(scrollWidth).toBeLessThanOrEqual(390);
 });
+
+test("opens a published case with its bundled dataset", async ({ page }) => {
+  await page.goto("/?case=seduhcoffee-revenue-profit");
+  await expect(page.locator(".table-card")).toHaveCount(4, { timeout: 180_000 });
+  await expect(page.locator("[data-cell]")).toHaveCount(2);
+  await expect(page.locator("[data-cell]").first().locator(".cell-title")).toHaveValue("Total revenue");
+  await expect(page.locator("[data-cell]").nth(1).locator(".cell-title")).toHaveValue("Total profit");
+
+  await page.locator("[data-cell]").first().locator(".btn-run").click();
+  await expect(page.locator("[data-cell]").first().locator(".result-table")).toBeVisible();
+  await expect(page.locator("[data-cell]").first().locator(".result-table tbody tr")).toHaveCount(1);
+});

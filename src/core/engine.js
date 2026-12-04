@@ -103,6 +103,14 @@ export async function loadWorkbookFromCsvText(text) {
   return parseWorkbookData(text, { type: "string" });
 }
 
+export async function loadDatasetFromUrl(url) {
+  await ensureEngine();
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("Could not load the bundled dataset.");
+  const buffer = await response.arrayBuffer();
+  return parseWorkbookData(new Uint8Array(buffer), { type: "array" });
+}
+
 export async function loadWorkbookFromGoogleSheet(url) {
   const exportUrl = gsheetExportUrl(url);
   if (!exportUrl) throw new Error("That does not look like a Google Sheet link.");

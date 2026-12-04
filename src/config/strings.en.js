@@ -43,6 +43,7 @@ export const STRINGS = {
     sheetConnect: "Connect",
     sheetUnknown: "Paste a Google Sheets link.",
     sheetFailed: "Could not load the sheet.",
+    datasetFailed: "Could not load the bundled dataset.",
   },
   output: {
     emptyQuery: "Write a query first.",
@@ -54,6 +55,10 @@ export const STRINGS = {
     noQueries: "No queries to run yet.",
     exportCsv: "CSV",
     exportJson: "JSON",
+  },
+  case: {
+    notFound: "That project is not available.",
+    loaded: (title) => `Loaded ?${title}? with its data and queries.`,
   },
   project: {
     titlePrompt: "Name this project",

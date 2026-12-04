@@ -18,6 +18,7 @@ Everything runs in the browser: imported data stays on the device, and the sessi
 index.html            public tool
 studio.html           owner studio (login, publish, unpublish)
 portfolio/cases/      published case studies (source of truth, committed by Studio)
+public/datasets/      sanitized datasets shipped with the site
 src/
   main.js             tool entry
   config/             tokens, strings, limits
@@ -82,6 +83,26 @@ triggers a Vercel rebuild; `scripts/build-portfolio.mjs` prerenders:
 - `/sitemap.xml` and `/robots.txt`
 
 Run `npm run build` to preview the prerendered site with `npm run preview`.
+
+Cases can bundle a dataset instead of a Google Sheet. The tool loads it from
+`/?case=<slug>`, fills every query and connects the data automatically.
+
+### Datasets
+
+- `npm run dataset:prepare` downloads the source sheet, keeps the four analysis
+  tabs, removes personal identifiers and free-text reviews, and writes
+  `public/datasets/seduhcoffee-public.xlsx` plus a manifest.
+- The script fails if a forbidden column survives, so personal data cannot be
+  published by accident.
+- Re-run it only when the source sheet changes; the site then serves the new
+  snapshot.
+
+### Legacy migration
+
+`node scripts/migrate-legacy.mjs` reads `legacy-projects.json` (exported from the
+old single-file app, gitignored) and writes the migrated cases under
+`portfolio/cases/`. Titles are translated to English and both SeduhCoffee
+projects point at the bundled dataset.
 
 ## Environment (Vercel, Production)
 

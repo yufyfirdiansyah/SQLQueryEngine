@@ -649,6 +649,29 @@
     white-space: nowrap;
   }
 
+  .query-block {
+    display: grid;
+    gap: 6px;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.16);
+  }
+
+  .query-block-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .query-block-head .input {
+    flex: 1;
+  }
+
+  .query-block textarea {
+    min-height: 110px;
+  }
+
   .studio-case-meta {
     font-family: "JetBrains Mono", monospace;
     font-size: 9px;

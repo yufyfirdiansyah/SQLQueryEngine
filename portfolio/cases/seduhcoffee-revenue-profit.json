@@ -1,0 +1,28 @@
+{
+  "slug": "seduhcoffee-revenue-profit",
+  "title": "SeduhCoffee revenue and profit",
+  "summary": "Two headline queries for SeduhCoffee: total completed-order revenue and total completed-order profit, computed from the Orders table.",
+  "sql": "-- Cell 1: Total Revenue\nSELECT \n    SUM(Revenue) AS total_revenue\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed';",
+  "notebook": [
+    {
+      "title": "Total revenue",
+      "sql": "-- Cell 1: Total Revenue\nSELECT \n    SUM(Revenue) AS total_revenue\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed';"
+    },
+    {
+      "title": "Total profit",
+      "sql": "-- Cell 2: Total Profit\nSELECT \n    SUM(Profit) AS total_profit\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed';"
+    }
+  ],
+  "tags": [
+    "Retail",
+    "Coffee",
+    "SQL"
+  ],
+  "source": {
+    "type": "dataset",
+    "url": "/datasets/seduhcoffee-public.xlsx",
+    "fileName": ""
+  },
+  "createdAt": "2026-10-21T09:00:00.000Z",
+  "updatedAt": "2026-12-04T07:09:43.395Z"
+}

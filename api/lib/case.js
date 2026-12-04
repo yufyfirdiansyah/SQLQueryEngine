@@ -7,6 +7,7 @@ export const CASE_LIMITS = {
   sqlMax: 20000,
   tagsMax: 6,
   tagMax: 24,
+  maxQueries: 40,
 };
 
 export const RESERVED_SLUGS = new Set(["index", "cases", "new", "studio"]);
@@ -56,9 +57,19 @@ function normalizeTags(input) {
 
 function normalizeSource(input) {
   if (!input || typeof input !== "object") return { type: "none", url: "", fileName: "" };
-  const type = input.type === "gsheet" || input.type === "file" ? input.type : "none";
-  const url = clampText(input.url, 500, "Sheet link");
+  const type =
+    input.type === "gsheet" || input.type === "file" || input.type === "dataset"
+      ? input.type
+      : "none";
+  const url = clampText(input.url, 500, "Source URL");
   const fileName = clampText(input.fileName, 120, "File name");
+
+  if (type === "dataset") {
+    if (!/^\/datasets\/[a-z0-9._-]+$/i.test(url)) {
+      throw new CaseError("Dataset path must point to /datasets/?.");
+    }
+    return { type, url, fileName: "" };
+  }
 
   if (type === "gsheet") {
     if (!/^https:\/\/docs\.google\.com\/spreadsheets\//.test(url)) {
@@ -73,6 +84,26 @@ function normalizeSource(input) {
   return { type: "none", url: "", fileName: "" };
 }
 
+function normalizeNotebook(input) {
+  const raw = Array.isArray(input.notebook)
+    ? input.notebook
+    : input.sql
+      ? [{ title: input.queryTitle || "Main query", sql: input.sql }]
+      : [];
+
+  if (!raw.length) throw new CaseError("Add at least one query.");
+
+  const queries = [];
+  for (const item of raw.slice(0, CASE_LIMITS.maxQueries)) {
+    const sql = clampText(item && item.sql, CASE_LIMITS.sqlMax, "SQL", { min: 1 });
+    const fallback = `Query ${queries.length + 1}`;
+    const title = clampText(item && item.title, CASE_LIMITS.titleMax, "Query title") || fallback;
+    queries.push({ title, sql });
+  }
+
+  return queries;
+}
+
 export function normalizeCase(input, { existing = null } = {}) {
   if (!input || typeof input !== "object") throw new CaseError("Case payload is missing.");
 
@@ -82,7 +113,7 @@ export function normalizeCase(input, { existing = null } = {}) {
   if (RESERVED_SLUGS.has(slug)) throw new CaseError(`“${slug}” is a reserved slug.`);
 
   const summary = clampText(input.summary, CASE_LIMITS.summaryMax, "Summary", { min: 10 });
-  const sql = clampText(input.sql, CASE_LIMITS.sqlMax, "SQL", { min: 1 });
+  const notebook = normalizeNotebook(input);
   const tags = normalizeTags(input.tags);
   const source = normalizeSource(input.source);
   const now = new Date().toISOString();
@@ -91,7 +122,8 @@ export function normalizeCase(input, { existing = null } = {}) {
     slug,
     title,
     summary,
-    sql,
+    sql: notebook[0].sql,
+    notebook,
     tags,
     source,
     createdAt: existing?.createdAt || now,

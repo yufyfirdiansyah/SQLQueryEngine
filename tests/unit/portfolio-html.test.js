@@ -36,6 +36,22 @@ describe("renderIndex", () => {
 });
 
 describe("renderCase", () => {
+  it("renders every query in a multi-query notebook", () => {
+    const html = renderCase({
+      ...sample,
+      notebook: [
+        { title: "Total revenue", sql: "SELECT 1;" },
+        { title: "Total profit", sql: "SELECT 2;" },
+      ],
+      source: { type: "dataset", url: "/datasets/seduhcoffee-public.xlsx" },
+    });
+    expect(html).toContain("Total revenue");
+    expect(html).toContain("Total profit");
+    expect(html).toContain("Included dataset");
+    expect(html).toContain("/?case=expiry-gravity");
+    expect((html.match(/<pre>/g) || []).length).toBe(2);
+  });
+
   it("escapes the SQL and links the source", () => {
     const html = renderCase(sample);
     expect(html).toContain("&lt;script&gt;");

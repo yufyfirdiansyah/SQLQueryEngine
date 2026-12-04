@@ -1,6 +1,6 @@
 import { STRINGS } from "../../config/strings.en.js";
 import { LIMITS } from "../../config/tokens.js";
-import { loadWorkbookFromFile, loadWorkbookFromGoogleSheet } from "../../core/engine.js";
+import { loadDatasetFromUrl, loadWorkbookFromFile, loadWorkbookFromGoogleSheet } from "../../core/engine.js";
 import { formatBytes } from "../../core/files.js";
 import { el, icon } from "../../ui/dom.js";
 import { openModal } from "../../ui/modal.js";
@@ -45,6 +45,17 @@ export async function importSpreadsheetFile(file, store) {
     return applyTables(store, result, { type: "file", fileName: file.name });
   } catch (error) {
     toast(error?.message || STRINGS.import.empty, { tone: "error" });
+    return null;
+  }
+}
+
+export async function importDataset(url, store) {
+  try {
+    toast(STRINGS.import.loading);
+    const result = await loadDatasetFromUrl(url);
+    return applyTables(store, result, { type: "dataset", url, fileName: "" });
+  } catch (error) {
+    toast(error?.message || STRINGS.import.datasetFailed, { tone: "error" });
     return null;
   }
 }

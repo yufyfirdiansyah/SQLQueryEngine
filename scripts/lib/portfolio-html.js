@@ -152,14 +152,15 @@ export function renderIndex(cases) {
   };
 
   const cards = cases
-    .map(
-      (item) => `<a class="card" href="/portfolio/${esc(item.slug)}">
-<span class="meta">${esc(formatDate(item.updatedAt || item.createdAt))}</span>
+    .map((item) => {
+      const count = Array.isArray(item.notebook) && item.notebook.length ? item.notebook.length : 1;
+      return `<a class="card" href="/portfolio/${esc(item.slug)}">
+<span class="meta">${esc(formatDate(item.updatedAt || item.createdAt))} · ${count} quer${count === 1 ? "y" : "ies"}</span>
 <h2>${esc(item.title)}</h2>
 <p>${esc(item.summary)}</p>
 <span class="tags">${item.tags.map((tag) => `<span class="tag">${esc(tag)}</span>`).join("")}</span>
-</a>`
-    )
+</a>`;
+    })
     .join("\n");
 
   const body = `<main class="wrap">
@@ -176,18 +177,25 @@ ${cases.length ? `<section class="grid" aria-label="Case studies">${cards}</sect
 
 function sourceBlock(source) {
   if (!source || source.type === "none") {
-    return `<div class="panel"><h2>Data source</h2><p>Data is not included. Ask for the dataset or rebuild it with the query below.</p></div>`;
+    return `<div class="panel"><h2>Data source</h2><p>Data is not included. Ask for the dataset or rebuild it with the queries below.</p></div>`;
+  }
+  if (source.type === "dataset") {
+    return `<div class="panel"><h2>Data source · Included dataset</h2><p>The dataset ships with this site and personal identifiers have been removed. Open the project in the tool to load it automatically.</p><p><a href="${esc(source.url)}">${esc(source.url)}</a></p></div>`;
   }
   if (source.type === "gsheet") {
     return `<div class="panel"><h2>Data source · Google Sheet</h2><p>Open the sheet, then connect it inside the tool with the same link.</p><p><a href="${esc(source.url)}" rel="noopener">${esc(source.url)}</a></p></div>`;
   }
-  return `<div class="panel"><h2>Data source · Spreadsheet</h2><p>Source file: <strong>${esc(source.fileName)}</strong>. Import the same file into the tool, then run the query below.</p></div>`;
+  return `<div class="panel"><h2>Data source · Spreadsheet</h2><p>Source file: <strong>${esc(source.fileName)}</strong>. Import the same file into the tool, then run the queries below.</p></div>`;
 }
 
 export function renderCase(item) {
   const title = `${item.title} · SQL case study`;
   const description = item.summary;
   const canonical = `${SITE_URL}/portfolio/${item.slug}`;
+  const queries =
+    Array.isArray(item.notebook) && item.notebook.length
+      ? item.notebook
+      : [{ title: "Query", sql: item.sql || "" }];
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "CreativeWork",
@@ -201,6 +209,13 @@ export function renderCase(item) {
     author: { "@type": "Person", name: OWNER, url: "https://yufy.info" },
   };
 
+  const queryPanels = queries
+    .map(
+      (query, index) =>
+        `<div class="panel"><h2>${esc(query.title || `Query ${index + 1}`)}</h2><pre><code>${esc(query.sql)}</code></pre></div>`
+    )
+    .join("\n");
+
   const body = `<main class="wrap">
 <article class="article">
 <div class="kicker">Case study</div>
@@ -208,13 +223,15 @@ export function renderCase(item) {
 <div class="meta" style="margin-top:12px">
 <span>Updated ${esc(formatDate(item.updatedAt || item.createdAt))}</span>
 <span>·</span>
+<span>${queries.length} quer${queries.length === 1 ? "y" : "ies"}</span>
+<span>·</span>
 <span>${esc(item.tags.join(" · "))}</span>
 </div>
 <p class="summary">${esc(item.summary)}</p>
 ${sourceBlock(item.source)}
-<div class="panel"><h2>The query</h2><pre><code>${esc(item.sql)}</code></pre></div>
+${queryPanels}
 <div class="actions">
-<a class="btn btn-primary" href="/">Open in the tool</a>
+<a class="btn btn-primary" href="/?case=${encodeURIComponent(item.slug)}">Open project in tool</a>
 <a class="btn" href="/portfolio">All case studies</a>
 </div>
 </article>

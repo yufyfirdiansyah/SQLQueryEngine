@@ -1,0 +1,105 @@
+{
+  "slug": "seduhcoffee-sales-analytics",
+  "title": "SeduhCoffee sales analytics",
+  "summary": "A full retail analytics notebook for SeduhCoffee: revenue and profit, product mix, sales channels, ROAS and customer RFM segmentation across 21 queries.",
+  "sql": "SELECT \n    SUM(Revenue) AS total_revenue\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed';",
+  "notebook": [
+    {
+      "title": "Total revenue",
+      "sql": "SELECT \n    SUM(Revenue) AS total_revenue\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed';"
+    },
+    {
+      "title": "Total profit",
+      "sql": "SELECT \n    SUM(Profit) AS total_profit\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed';"
+    },
+    {
+      "title": "Profit margin",
+      "sql": "SELECT \n    ROUND(100.0 * SUM(Profit) / SUM(Revenue), 2) AS profit_margin_pct\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed';"
+    },
+    {
+      "title": "Roasted beans revenue",
+      "sql": "SELECT \n    SUM(CASE WHEN Category = 'Roasted Beans' THEN Revenue ELSE 0 END) AS roasted_beans_revenue\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed';"
+    },
+    {
+      "title": "Roasted beans revenue share",
+      "sql": "SELECT \n    ROUND(\n        100.0 * SUM(CASE WHEN Category = 'Roasted Beans' THEN Revenue ELSE 0 END) / SUM(Revenue), 1\n    ) AS roasted_beans_share_pct\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed';"
+    },
+    {
+      "title": "Roasted beans profit margin",
+      "sql": "SELECT \n    ROUND(\n        100.0 * SUM(CASE WHEN Category = 'Roasted Beans' THEN Profit ELSE 0 END) / \n        SUM(CASE WHEN Category = 'Roasted Beans' THEN Revenue ELSE 0 END), 1\n    ) AS roasted_beans_margin_pct\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed';"
+    },
+    {
+      "title": "Marketplace ads share",
+      "sql": "SELECT \n    ROUND(\n        100.0 * SUM(CASE WHEN channel_mapped = 'Marketplace Ads' THEN Revenue ELSE 0 END) / SUM(Revenue), 1\n    ) AS marketplace_share_pct\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed';"
+    },
+    {
+      "title": "Revenue and profit per category",
+      "sql": "SELECT \n    Category,\n    SUM(Revenue) AS total_revenue,\n    SUM(Profit) AS total_profit,\n    ROUND(100.0 * SUM(Profit) / SUM(Revenue), 2) AS profit_margin_pct,\n    COUNT(DISTINCT order_id) AS total_orders\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed'\nGROUP BY Category\nORDER BY total_revenue DESC;"
+    },
+    {
+      "title": "Top 5 products by revenue",
+      "sql": "SELECT \n    Product_name,\n    Category,\n    SUM(quantity2) AS total_qty_sold,\n    SUM(Revenue) AS total_revenue,\n    SUM(Profit) AS total_profit\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed'\nGROUP BY Product_name, Category\nORDER BY total_revenue DESC\nLIMIT 5;"
+    },
+    {
+      "title": "Monthly sales trend",
+      "sql": "SELECT \n    Year_Month,\n    COUNT(DISTINCT order_id) AS total_orders,\n    SUM(quantity2) AS total_items_sold,\n    SUM(Revenue) AS monthly_revenue,\n    SUM(Profit) AS monthly_profit\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed'\nGROUP BY Year_Month\nORDER BY Year_Month ASC;"
+    },
+    {
+      "title": "Average order value and items per order",
+      "sql": "SELECT \n    ROUND(SUM(Revenue) / COUNT(DISTINCT order_id), 0) AS average_order_value_aov,\n    ROUND((SUM(quantity2) * 1.0) / COUNT(DISTINCT order_id), 2) AS avg_items_per_order\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed';"
+    },
+    {
+      "title": "Discount impact analysis",
+      "sql": "SELECT \n    SUM(quantity2 * unit_price) AS gross_revenue_before_discount,\n    SUM(quantity2 * unit_price * discount_pct) AS total_discount_given,\n    SUM(Revenue) AS net_revenue,\n    ROUND(100.0 * SUM(quantity2 * unit_price * discount_pct) / SUM(quantity2 * unit_price), 2) AS avg_discount_rate_pct\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed';"
+    },
+    {
+      "title": "Sales channel performance",
+      "sql": "SELECT \n    channel_mapped AS sales_channel,\n    COUNT(DISTINCT order_id) AS total_orders,\n    SUM(Revenue) AS total_revenue,\n    SUM(Profit) AS total_profit,\n    ROUND(100.0 * SUM(Profit) / SUM(Revenue), 2) AS profit_margin_pct\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed'\nGROUP BY channel_mapped\nORDER BY total_profit DESC;"
+    },
+    {
+      "title": "Marketing spend per channel",
+      "sql": "SELECT \n    channel AS marketing_channel,\n    SUM(CAST(spend_idr AS FLOAT)) AS total_spend\nFROM Marketing_Spend\nGROUP BY channel\nORDER BY total_spend DESC;"
+    },
+    {
+      "title": "Channel ROAS analysis",
+      "sql": "SELECT \n    sub.marketing_channel,\n    sub.total_revenue,\n    sub.total_spend,\n    ROUND(CAST(sub.total_revenue AS FLOAT) / sub.total_spend, 2) AS roas\nFROM (\n    SELECT \n        m.channel AS marketing_channel,\n        COALESCE(SUM(o.Revenue), 0) AS total_revenue,\n        m.real_spend AS total_spend\n    FROM (\n        SELECT \n            channel, \n            SUM(CAST(spend_idr AS FLOAT)) AS real_spend \n        FROM Marketing_Spend \n        GROUP BY channel\n    ) m\n    LEFT JOIN Orders o \n        ON LOWER(TRIM(o.channel_mapped)) = LOWER(TRIM(m.channel))\n        AND LOWER(TRIM(o.order_status)) = 'completed'\n    GROUP BY m.channel, m.real_spend\n) sub\nORDER BY roas DESC;"
+    },
+    {
+      "title": "Monthly marketing spend trend",
+      "sql": "SELECT \n    CASE CAST(month AS STRING)\n        WHEN '1704041988000' THEN 'Jan 2024'\n        WHEN '1706720388000' THEN 'Feb 2024'\n        WHEN '1709225988000' THEN 'Mar 2024'\n        WHEN '1711904388000' THEN 'Apr 2024'\n        WHEN '1714496388000' THEN 'May 2024'\n        WHEN '1717174788000' THEN 'Jun 2024'\n        WHEN '1719766788000' THEN 'Jul 2024'\n        WHEN '1722445188000' THEN 'Aug 2024'\n        WHEN '1725123588000' THEN 'Sep 2024'\n        WHEN '1727715588000' THEN 'Oct 2024'\n        WHEN '1730393988000' THEN 'Nov 2024'\n        WHEN '1732985988000' THEN 'Dec 2024'\n        WHEN '1735664388000' THEN 'Jan 2025'\n        WHEN '1738342788000' THEN 'Feb 2025'\n        WHEN '1740761988000' THEN 'Mar 2025'\n        WHEN '1743440388000' THEN 'Apr 2025'\n        WHEN '1746032388000' THEN 'May 2025'\n        WHEN '1748710788000' THEN 'Jun 2025'\n        WHEN '1751302788000' THEN 'Jul 2025'\n        WHEN '1753981188000' THEN 'Aug 2025'\n        WHEN '1756659588000' THEN 'Sep 2025'\n        WHEN '1759251588000' THEN 'Oct 2025'\n        WHEN '1761929988000' THEN 'Nov 2025'\n        WHEN '1764521988000' THEN 'Dec 2025'\n        ELSE CAST(month AS STRING)\n    END AS year_month,\n    SUM(CAST(spend_idr AS FLOAT)) AS total_monthly_spend\nFROM Marketing_Spend\nGROUP BY month\nORDER BY CAST(month AS FLOAT) ASC;"
+    },
+    {
+      "title": "One-time vs repeat customers",
+      "sql": "SELECT \n    customer_type,\n    COUNT(customer_id) AS total_customers,\n    ROUND(100.0 * COUNT(customer_id) / 13380, 2) AS customer_pct\nFROM (\n    SELECT \n        customer_id,\n        CASE \n            WHEN COUNT(DISTINCT order_id) = 1 THEN 'One-Time Customer'\n            ELSE 'Repeat Customer'\n        END AS customer_type\n    FROM Orders\n    WHERE LOWER(TRIM(order_status)) = 'completed'\n    GROUP BY customer_id\n)\nGROUP BY customer_type;"
+    },
+    {
+      "title": "Purchase frequency distribution",
+      "sql": "SELECT \n    CASE \n        WHEN order_count = 1 THEN '1 Order'\n        WHEN order_count = 2 THEN '2 Orders'\n        WHEN order_count = 3 THEN '3 Orders'\n        WHEN order_count = 4 THEN '4 Orders'\n        ELSE '5+ Orders'\n    END AS purchase_frequency,\n    COUNT(customer_id) AS total_customers,\n    SUM(total_revenue) AS total_revenue_generated\nFROM (\n    SELECT \n        customer_id,\n        COUNT(DISTINCT order_id) AS order_count,\n        SUM(Revenue) AS total_revenue\n    FROM Orders\n    WHERE LOWER(TRIM(order_status)) = 'completed'\n    GROUP BY customer_id\n)\nGROUP BY \n    CASE \n        WHEN order_count = 1 THEN '1 Order'\n        WHEN order_count = 2 THEN '2 Orders'\n        WHEN order_count = 3 THEN '3 Orders'\n        WHEN order_count = 4 THEN '4 Orders'\n        ELSE '5+ Orders'\n    END\nORDER BY total_customers DESC;"
+    },
+    {
+      "title": "Acquisition channel performance",
+      "sql": "SELECT\n    TRIM(c.acquisition_channel) AS acquisition_channel,\n    COUNT(DISTINCT c.customer_id) AS total_acquired_customers,\n    COALESCE(SUM(o.Revenue), 0) AS total_revenue_generated,\n    ROUND(COALESCE(SUM(o.Revenue), 0) / COUNT(DISTINCT c.customer_id), 0) AS revenue_per_customer\nFROM Customers c\nLEFT JOIN Orders o ON c.customer_id = o.customer_id\nWHERE o.order_id IS NULL OR LOWER(TRIM(o.order_status)) = 'completed'\nGROUP BY TRIM(c.acquisition_channel)\nORDER BY total_revenue_generated DESC;"
+    },
+    {
+      "title": "Basic RFM calculation",
+      "sql": "SELECT \n    customer_id,\n    -- Snapshot 2025-12-31 (1767139200000 ms) agar Recency Hari sama 100% dengan Excel\n    ROUND((1767139200000 - MAX(CAST(order_date AS FLOAT))) / (1000 * 60 * 60 * 24), 0) AS recency_days,\n    COUNT(DISTINCT order_id) AS frequency,\n    SUM(CAST(Revenue AS FLOAT)) AS monetary\nFROM Orders\nWHERE LOWER(TRIM(order_status)) = 'completed'\nGROUP BY customer_id\nORDER BY monetary DESC\nLIMIT 20;"
+    },
+    {
+      "title": "Customer RFM segmentation",
+      "sql": "SELECT \n    Segmen_RFM AS rfm_segment,\n    COUNT([Customer_Id]) AS total_customers,\n    ROUND(100.0 * COUNT([Customer_Id]) / 13380, 2) AS customer_pct,\n    SUM([Total Monetary]) AS total_revenue,\n    SUM([Total Pesanan]) AS total_orders,\n    ROUND(AVG([Total Monetary]), 0) AS avg_monetary_per_customer\nFROM RFM_Cleaned\nGROUP BY Segmen_RFM\nORDER BY total_revenue DESC;"
+    }
+  ],
+  "tags": [
+    "Retail",
+    "Coffee",
+    "RFM",
+    "SQL"
+  ],
+  "source": {
+    "type": "dataset",
+    "url": "/datasets/seduhcoffee-public.xlsx",
+    "fileName": ""
+  },
+  "createdAt": "2026-10-21T09:00:00.000Z",
+  "updatedAt": "2026-12-04T07:09:43.403Z"
+}
