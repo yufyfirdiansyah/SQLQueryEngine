@@ -1,6 +1,10 @@
 import "./styles/app.css";
 import { renderHeader, renderFooter } from "./ui/header.js";
 import { el, clear, icon } from "./ui/dom.js";
+import { openModal } from "./ui/modal.js";
+import { listDrafts, removeDraft, saveDraft } from "./core/drafts.js";
+import { readFileAsText } from "./core/files.js";
+import { validateProject } from "./core/projects.js";
 
 const state = {
   editingSlug: null,
@@ -250,8 +254,66 @@ function renderEditor(root) {
   );
   deleteButton.hidden = true;
 
-  const list = el("div", { class: "grid gap-2" });
+  const saveDraftButton = el(
+    "button",
+    { class: "btn", type: "button" },
+    icon("save", "icon-sm"),
+    "Save draft"
+  );
+
+  const list = el("div", { class: "grid gap-2", "data-published-list": "" });
   const listCount = el("span", { class: "badge" }, "0");
+  const draftList = el("div", { class: "grid gap-2", "data-drafts-list": "" });
+  const draftCount = el("span", { class: "badge" }, "0");
+
+  function draftPayload() {
+    return {
+      slug: slugInput.value.trim() || slugify(titleInput.value) || `draft-${Date.now()}`,
+      title: titleInput.value,
+      summary: summaryInput.value,
+      tags: tagsInput.value,
+      notebook: collectQueries(),
+      source: {
+        type: sourceType.value,
+        url: sourceUrl.value,
+        fileName: sourceFile.value,
+      },
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  function renderDrafts() {
+    const drafts = listDrafts();
+    clear(draftList);
+    draftCount.textContent = String(drafts.length);
+    if (!drafts.length) {
+      draftList.append(el("p", { class: "text-[11px] text-muted" }, "No drafts saved in this browser."));
+      return;
+    }
+    for (const draft of drafts) {
+      const row = el("div", { class: "flex items-center gap-1" });
+      const open = el(
+        "button",
+        { class: `studio-case ${state.editingSlug === draft.slug ? "is-active" : ""}`, type: "button" },
+        el("span", { class: "studio-case-title" }, draft.title || "(untitled draft)"),
+        el("span", { class: "studio-case-meta" }, draft.slug)
+      );
+      open.addEventListener("click", () => fillForm(draft, { draft: true }));
+      const remove = el(
+        "button",
+        { class: "icon-btn", type: "button", "aria-label": `Delete draft ${draft.slug}` },
+        icon("trash")
+      );
+      remove.addEventListener("click", () => {
+        if (!window.confirm(`Delete draft “${draft.slug}”?`)) return;
+        removeDraft(draft.slug);
+        if (state.editingSlug === draft.slug) resetForm();
+        renderDrafts();
+      });
+      row.append(open, remove);
+      draftList.append(row);
+    }
+  }
 
   function resetForm() {
     state.editingSlug = null;
@@ -273,7 +335,7 @@ function renderEditor(root) {
     titleInput.focus();
   }
 
-  function fillForm(item) {
+  function fillForm(item, { draft = false } = {}) {
     state.editingSlug = item.slug;
     state.slugTouched = true;
     titleInput.value = item.title || "";
@@ -289,10 +351,15 @@ function renderEditor(root) {
     sourceUrl.value = item.source?.url || "";
     sourceFile.value = item.source?.fileName || "";
     syncSource();
-    deleteButton.hidden = false;
-    note.textContent = item.updatedAt ? `Editing “${item.slug}”.` : "";
+    deleteButton.hidden = draft;
+    note.textContent = draft
+      ? `Draft “${item.slug}”. Publish it to make it public.`
+      : item.updatedAt
+        ? `Editing “${item.slug}”.`
+        : "";
     note.className = "studio-status";
     renderList();
+    renderDrafts();
     titleInput.focus();
   }
 
@@ -348,8 +415,10 @@ function renderEditor(root) {
       slugInput.value = result.slug;
       slugInput.disabled = true;
       deleteButton.hidden = false;
+      removeDraft(result.slug);
       state.cases = await loadCases();
       renderList();
+      renderDrafts();
     } catch (error) {
       note.textContent = error.message;
       note.className = "studio-status is-error";
@@ -360,13 +429,15 @@ function renderEditor(root) {
 
   deleteButton.addEventListener("click", async () => {
     if (!state.editingSlug) return;
-    if (!window.confirm(`Unpublish “${state.editingSlug}”? The case is removed from the portfolio.`)) return;
+    if (!window.confirm(`Unpublish “${state.editingSlug}”? The case is moved to drafts in this browser.`)) return;
     deleteButton.disabled = true;
     try {
+      saveDraft(draftPayload());
       await api(`/api/publish?slug=${encodeURIComponent(state.editingSlug)}`, { method: "DELETE" });
       state.cases = state.cases.filter((item) => item.slug !== state.editingSlug);
       resetForm();
-      note.textContent = "Unpublished.";
+      renderDrafts();
+      note.textContent = "Unpublished and moved to drafts.";
       note.className = "studio-status is-ok";
     } catch (error) {
       note.textContent = error.message;
@@ -382,7 +453,81 @@ function renderEditor(root) {
     icon("plus", "icon-sm"),
     "New case"
   );
-  newButton.addEventListener("click", resetForm);
+
+  function openNewPicker() {
+    const body = el("div", { class: "grid gap-2" });
+    let close = null;
+
+    const blank = el("button", { class: "btn justify-center", type: "button" }, "Blank case");
+    blank.addEventListener("click", () => {
+      resetForm();
+      close?.();
+    });
+    body.append(blank);
+
+    for (const draft of listDrafts()) {
+      const button = el(
+        "button",
+        { class: "btn justify-start", type: "button" },
+        `Draft: ${draft.title || draft.slug}`
+      );
+      button.addEventListener("click", () => {
+        fillForm(draft, { draft: true });
+        close?.();
+      });
+      body.append(button);
+    }
+
+    const importInput = el("input", {
+      type: "file",
+      accept: ".json,application/json",
+      class: "hidden",
+    });
+    const importButton = el(
+      "button",
+      { class: "btn justify-center", type: "button" },
+      "Import project file"
+    );
+    importButton.addEventListener("click", () => importInput.click());
+    importInput.addEventListener("change", async () => {
+      const file = importInput.files && importInput.files[0];
+      importInput.value = "";
+      if (!file) return;
+      try {
+        const project = validateProject(JSON.parse(await readFileAsText(file)));
+        titleInput.value = project.title;
+        slugInput.value = "";
+        state.slugTouched = false;
+        summaryInput.value = "";
+        tagsInput.value = "";
+        setQueries(project.cells.map((cell) => ({ title: cell.title, sql: cell.sql })));
+        close?.();
+        note.textContent = "Project imported. Review it, then publish or save as a draft.";
+        note.className = "studio-status is-ok";
+      } catch (error) {
+        note.textContent = `Import failed: ${error.message}`;
+        note.className = "studio-status is-error";
+      }
+    });
+    body.append(importInput, importButton);
+
+    const modal = openModal({ title: "Start a case", body });
+    close = modal.close;
+  }
+
+  saveDraftButton.addEventListener("click", () => {
+    if (!collectQueries().length) {
+      note.textContent = "Add at least one query before saving a draft.";
+      note.className = "studio-status is-error";
+      return;
+    }
+    saveDraft(draftPayload());
+    renderDrafts();
+    note.textContent = "Draft saved in this browser.";
+    note.className = "studio-status is-ok";
+  });
+
+  newButton.addEventListener("click", openNewPicker);
 
   const logout = el(
     "button",
@@ -425,7 +570,13 @@ function renderEditor(root) {
         addQueryButton
       ),
       queryList,
-      el("div", { class: "flex flex-wrap items-center gap-2" }, publishButton, deleteButton),
+      el(
+        "div",
+        { class: "flex flex-wrap items-center gap-2" },
+        publishButton,
+        saveDraftButton,
+        deleteButton
+      ),
       note
     )
   );
@@ -466,7 +617,14 @@ function renderEditor(root) {
               el("span", { class: "label" }, "Published"),
               listCount
             ),
-            el("div", { class: "mt-3" }, list)
+            el("div", { class: "mt-3" }, list),
+            el(
+              "div",
+              { class: "mt-4 flex items-center justify-between border-t border-line pt-3" },
+              el("span", { class: "label" }, "Drafts"),
+              draftCount
+            ),
+            el("div", { class: "mt-2" }, draftList)
           )
         )
       ),
@@ -475,7 +633,9 @@ function renderEditor(root) {
   );
 
   renderList();
+  renderDrafts();
   resetForm();
+  if (new URLSearchParams(window.location.search).get("new")) openNewPicker();
 }
 
 async function boot(root) {

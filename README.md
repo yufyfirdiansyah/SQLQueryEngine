@@ -66,10 +66,12 @@ npm run test:e2e   # requires: npx playwright install chromium
 ## Roadmap
 
 1. **Phase 1 — scaffold**: Vite, Tailwind tokens, local assets, lint/test, shell UI. _Done._
-2. Phase 2 — modules: state store, sidebar, notebook cells, design pass.
-3. Phase 3 — SQL engine: import Excel/CSV/Sheet, run queries, escape output, export CSV/JSON, project save/load (JSON + MD), session reset.
-4. Phase 4 — owner studio: login, GitHub publish API, static portfolio pages (prerender), SEO.
-5. Phase 5 — hardening: CSP, limits, a11y, e2e coverage, deploy.
+2. **Phase 2 — modules**: central store, session persistence, editable notebook cells, responsive shell. _Done._
+3. **Phase 3 — SQL engine**: Excel/CSV/Google Sheet import, AlaSQL queries, escaped result tables, CSV/JSON export, project save/load (JSON + Markdown). _Done._
+4. **Phase 4 — owner studio**: password login with signed HttpOnly cookie, publish/unpublish via GitHub Contents API, prerendered static portfolio, sitemap/robots, Open Graph and JSON-LD. _Done._
+5. **Phase 5 — hardening**: security headers, CSP, client limits, accessibility, Playwright e2e + axe audits. _Done._
+6. **Phase 6 — portfolio publishing**: multi-query cases, bundled datasets, "Open project in tool" deep links, legacy project migration. _Done._
+7. **Phase 7 — results and drafts**: query results rendered on static case pages (computed at build), browser drafts, owner New/Delete actions on the portfolio. _Done._
 
 ## Publishing
 
@@ -86,6 +88,19 @@ Run `npm run build` to preview the prerendered site with `npm run preview`.
 
 Cases can bundle a dataset instead of a Google Sheet. The tool loads it from
 `/?case=<slug>`, fills every query and connects the data automatically.
+
+Portfolio pages are static: `npm run build` runs every query against the bundled
+dataset and renders the full result table (scrollable). Results larger than
+2,000 rows are written to `dist/portfolio/results/` and loaded via "Show all".
+
+### Drafts and owner actions
+
+- Studio saves drafts in the current browser (`localStorage`); while the GitHub
+  repository is public this keeps unpublished work private.
+- Publish moves a draft into `portfolio/cases/` and removes the local draft.
+- Owners see **New case** and **Move to drafts** on portfolio pages; the action
+  stores the case as a local draft, then removes it from GitHub.
+- Drafts can be published or deleted from Studio.
 
 ### Datasets
 

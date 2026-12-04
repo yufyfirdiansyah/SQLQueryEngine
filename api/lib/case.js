@@ -7,7 +7,7 @@ export const CASE_LIMITS = {
   sqlMax: 20000,
   tagsMax: 6,
   tagMax: 24,
-  maxQueries: 40,
+  maxQueries: 50,
 };
 
 export const RESERVED_SLUGS = new Set(["index", "cases", "new", "studio"]);

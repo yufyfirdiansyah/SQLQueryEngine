@@ -72,6 +72,24 @@ code{font-family:"JetBrains Mono",monospace;font-size:11.5px;line-height:1.7;col
 .footer>.wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-family:"JetBrains Mono",monospace;font-size:8.5px;text-transform:uppercase;letter-spacing:.1em;color:var(--faint)}
 .footer a{color:var(--muted);text-decoration:underline;text-underline-offset:2px}
 .footer a:hover{color:var(--gold)}
+.admin-bar{position:fixed;right:16px;bottom:16px;display:flex;gap:6px;z-index:50}
+.admin-btn{display:inline-flex;align-items:center;gap:6px;padding:7px 11px;border:1px solid var(--gold-line);border-radius:6px;background:#141a13;color:var(--gold);font-family:"JetBrains Mono",monospace;font-size:9.5px;text-transform:uppercase;letter-spacing:.1em;cursor:pointer}
+.admin-btn:hover{background:var(--gold-soft);border-color:var(--gold)}
+.admin-btn.danger{border-color:rgba(239,68,68,.5);color:#fca5a5}
+.admin-modal{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.65);z-index:60}
+.admin-card{width:min(420px,100%);border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:18px}
+.admin-card h2{margin:0 0 8px;font-size:14px}
+.admin-card p{margin:0 0 14px;color:var(--muted);font-size:12px}
+.admin-actions{display:flex;justify-content:flex-end;gap:8px}
+.result-block{margin:16px 0 0}
+.result-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0;font-family:"JetBrains Mono",monospace;font-size:8.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint)}
+.result-wrap{max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:6px;background:#0f1512}
+.result-table{width:100%;border-collapse:collapse;font-size:10.5px}
+.result-table th{position:sticky;top:0;z-index:1;background:#131b16;padding:6px 9px;text-align:left;font-family:"JetBrains Mono",monospace;font-size:8px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint);border-bottom:1px solid var(--line);white-space:nowrap}
+.result-table td{padding:5px 9px;border-bottom:1px solid rgba(255,255,255,.05);color:var(--ink2);white-space:nowrap;font-variant-numeric:tabular-nums}
+.result-table td.num{text-align:right;color:var(--ink)}
+.result-table tr:hover td{background:rgba(255,255,255,.03)}
+.result-empty{padding:8px 0;font-size:11px;color:var(--faint)}
 @media (max-width:560px){h1{font-size:24px}.hero{padding:34px 0 22px}.card{padding:15px}.nav a span{display:none}}
 `;
 
@@ -112,6 +130,7 @@ function header(active) {
 <nav class="nav" aria-label="Sections">
 <a href="/" class="${active === "tool" ? "active" : ""}">Tool</a>
 <a href="/portfolio" class="${active === "portfolio" ? "active" : ""}">Portfolio</a>
+<a href="/studio">Studio</a>
 </nav>
 </div></header>`;
 }
@@ -123,11 +142,17 @@ function footer() {
 </div></footer>`;
 }
 
-function shell({ title, description, canonical, type, body, jsonLd, active }) {
-  return `${head({ title, description, canonical, type, jsonLd })}
+function shell({ title, description, canonical, type, body, jsonLd, active, bodyAttrs = "" }) {
+  const headHtml = head({ title, description, canonical, type, jsonLd }).replace(
+    "<body>",
+    bodyAttrs ? `<body ${bodyAttrs}>` : "<body>"
+  );
+  return `${headHtml}
 ${header(active)}
 ${body}
 ${footer()}
+<script src="/portfolio-admin.js" defer></script>
+<script src="/portfolio-results.js" defer></script>
 </body>
 </html>
 `;
@@ -188,7 +213,43 @@ function sourceBlock(source) {
   return `<div class="panel"><h2>Data source · Spreadsheet</h2><p>Source file: <strong>${esc(source.fileName)}</strong>. Import the same file into the tool, then run the queries below.</p></div>`;
 }
 
-export function renderCase(item) {
+function cellText(value) {
+  if (value === null || value === undefined) return "?";
+  return esc(value);
+}
+
+function renderResult(result) {
+  if (!result) return "";
+  const columns = Array.isArray(result.columns) ? result.columns : [];
+  const rows = Array.isArray(result.rows) ? result.rows : [];
+  let meta = `<div class="result-meta"><span>${result.totalRows ?? rows.length} row${(result.totalRows ?? rows.length) === 1 ? "" : "s"}</span>`;
+  if (result.showAllUrl) {
+    meta += `<button class="btn" type="button" data-show-all="${esc(result.showAllUrl)}">Show all results</button>`;
+  }
+  meta += "</div>";
+
+  if (!columns.length) {
+    return `<div class="result-block">${meta}<div class="result-empty">Statement executed without a result set.</div></div>`;
+  }
+
+  const head = columns.map((column) => `<th scope="col">${esc(column)}</th>`).join("");
+  const body = rows
+    .map((row) => {
+      const cells = columns
+        .map((column) => {
+          const value = row[column];
+          const numeric = typeof value === "number";
+          return `<td class="${numeric ? "num" : ""}">${cellText(value)}</td>`;
+        })
+        .join("");
+      return `<tr>${cells}</tr>`;
+    })
+    .join("");
+
+  return `<div class="result-block">${meta}<div class="result-wrap"><table class="result-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></div>`;
+}
+
+export function renderCase(item, results = null) {
   const title = `${item.title} · SQL case study`;
   const description = item.summary;
   const canonical = `${SITE_URL}/portfolio/${item.slug}`;
@@ -210,10 +271,10 @@ export function renderCase(item) {
   };
 
   const queryPanels = queries
-    .map(
-      (query, index) =>
-        `<div class="panel"><h2>${esc(query.title || `Query ${index + 1}`)}</h2><pre><code>${esc(query.sql)}</code></pre></div>`
-    )
+    .map((query, index) => {
+      const result = Array.isArray(results) ? results[index] : null;
+      return `<div class="panel"><h2>${esc(query.title || `Query ${index + 1}`)}</h2><pre><code>${esc(query.sql)}</code></pre>${renderResult(result)}</div>`;
+    })
     .join("\n");
 
   const body = `<main class="wrap">
@@ -237,7 +298,16 @@ ${queryPanels}
 </article>
 </main>`;
 
-  return shell({ title, description, canonical, type: "article", body, jsonLd, active: "portfolio" });
+  return shell({
+    title,
+    description,
+    canonical,
+    type: "article",
+    body,
+    jsonLd,
+    active: "portfolio",
+    bodyAttrs: `data-case-slug="${esc(item.slug)}"`,
+  });
 }
 
 export function renderSitemap(cases) {

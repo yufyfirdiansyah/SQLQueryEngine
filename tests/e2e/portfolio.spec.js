@@ -73,6 +73,9 @@ test("serves migrated multi-query cases", async ({ request, page }) => {
   await page.goto("/portfolio/seduhcoffee-sales-analytics");
   await expect(page.locator("h1")).toHaveText("SeduhCoffee sales analytics");
   await expect(page.locator("pre")).toHaveCount(21);
+  await expect(page.locator(".result-table")).toHaveCount(21);
+  await expect(page.locator(".result-table").first().locator("tbody tr").first()).toBeVisible();
+  await expect(page.locator(".result-wrap").first()).toBeVisible();
   await expect(page.locator(".actions a").first()).toHaveAttribute(
     "href",
     "/?case=seduhcoffee-sales-analytics"

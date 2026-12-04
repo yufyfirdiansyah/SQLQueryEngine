@@ -8,6 +8,7 @@ import {
   renderRobots,
   renderSitemap,
 } from "./lib/portfolio-html.js";
+import { createEngine, loadDatasetTables, runNotebook } from "./lib/query-runner.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const casesDir = path.join(root, "portfolio", "cases");
@@ -50,13 +51,37 @@ function readCases() {
 function main() {
   const cases = readCases();
   fs.mkdirSync(outDir, { recursive: true });
+  const resultsDir = path.join(outDir, "results");
 
   const indexHtml = renderIndex(cases);
   fs.writeFileSync(path.join(outDir, "index.html"), indexHtml);
   fs.writeFileSync(path.join(distDir, "portfolio.html"), indexHtml);
 
+  let engine = null;
+  let loadedDataset = null;
+
   for (const item of cases) {
-    fs.writeFileSync(path.join(outDir, `${item.slug}.html`), renderCase(item));
+    let results = null;
+    if (item.source?.type === "dataset") {
+      engine = engine || createEngine(root);
+      if (loadedDataset !== item.source.url) {
+        loadDatasetTables({ root, datasetUrl: item.source.url, engine });
+        loadedDataset = item.source.url;
+      }
+      const started = Date.now();
+      try {
+        results = runNotebook({
+          notebook: item.notebook,
+          engine,
+          resultsDir,
+          slug: item.slug,
+        });
+        console.log(`[portfolio] ${item.slug}: ${item.notebook.length} queries in ${Date.now() - started}ms`);
+      } catch (error) {
+        console.warn(`[portfolio] ${item.slug}: query results failed (${error.message})`);
+      }
+    }
+    fs.writeFileSync(path.join(outDir, `${item.slug}.html`), renderCase(item, results));
   }
 
   fs.writeFileSync(path.join(outDir, "cases.json"), `${JSON.stringify(cases, null, 2)}\n`);

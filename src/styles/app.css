@@ -44,6 +44,10 @@
   --danger: #ef4444;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 @layer base {
   html,
   body {
